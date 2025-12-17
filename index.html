@@ -2,22 +2,16 @@
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>Origins of Craftsmen Recorded Outside the United States</title>
+  <title>MESDA Craftsmen Origins (Historic Look)</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-
-  <link
-    rel="stylesheet"
-    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-  />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
 
   <style>
-    html, body, #map {
-      height: 100%;
-      margin: 0;
-      background: #efe6d8;
-    }
+    html, body, #map { height: 100%; margin: 0; background:#efe6d8; }
+    /* “Historic wash” */
+    .leaflet-tile { filter: sepia(0.55) saturate(0.85) contrast(1.05) brightness(1.02); }
 
-    .legend {
+    .legend{
       background: rgba(255,255,245,0.95);
       padding: 12px 14px;
       border-radius: 10px;
@@ -26,26 +20,9 @@
       overflow-y: auto;
       font: 14px/1.2 Georgia, "Times New Roman", serif;
     }
-
-    .legend h4 {
-      margin: 0 0 8px 0;
-      font-size: 16px;
-    }
-
-    .legend-row {
-      display: flex;
-      gap: 8px;
-      align-items: center;
-      margin: 4px 0;
-    }
-
-    .swatch {
-      width: 12px;
-      height: 12px;
-      border-radius: 50%;
-      border: 1px solid rgba(0,0,0,0.6);
-      flex-shrink: 0;
-    }
+    .legend h4{ margin: 0 0 8px 0; font-size: 16px; }
+    .legend-row{ display:flex; gap:8px; align-items:center; margin: 4px 0; }
+    .swatch{ width:12px; height:12px; border-radius:50%; border:1px solid rgba(0,0,0,0.6); flex-shrink:0; }
   </style>
 </head>
 
@@ -56,74 +33,72 @@
 <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
 
 <script>
-  // Historic / hand-drawn basemap
-  const historicMap = L.tileLayer(
-    "https://tiles.stadiamaps.com/tiles/stamen_watercolor/{z}/{x}/{y}.jpg",
-    {
-      maxZoom: 16,
-      attribution:
-        '&copy; Stadia Maps &copy; Stamen Design &copy; OpenStreetMap'
+  const map = L.map("map", { worldCopyJump: true }).setView([25, -30], 2);
+
+  // Stable tiles (works reliably on GitHub Pages)
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 18,
+    attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+
+  // Helper: pick first available key
+  function pick(d, keys) {
+    for (const k of keys) {
+      if (d[k] !== undefined && d[k] !== null && d[k] !== "") return d[k];
     }
-  );
-
-  const map = L.map("map", {
-    worldCopyJump: true
-  }).setView([25, -30], 2);
-
-  historicMap.addTo(map);
+    return null;
+  }
 
   fetch("craftsman_origins_destinations1.csv")
     .then(r => r.text())
     .then(text => {
-      const data = Papa.parse(text, {
-        header: true,
-        dynamicTyping: true
-      }).data.filter(d =>
-        d.Origin &&
-        isFinite(d.Origin_Latitude) &&
-        isFinite(d.Origin_Longitude) &&
-        isFinite(d.TOTALS)
+      const rows = Papa.parse(text, { header: true, dynamicTyping: true }).data;
+
+      // Supports both header styles:
+      // A) Origin / Origin_Latitude / Origin_Longitude / TOTALS / Color
+      // B) origin / lat / lon / count / color
+      const data = rows.map(d => ({
+        origin: pick(d, ["Origin","origin","Place","place"]),
+        lat:    pick(d, ["Origin_Latitude","origin_lat","lat","Lat"]),
+        lon:    pick(d, ["Origin_Longitude","origin_lon","lon","Lon"]),
+        count:  pick(d, ["TOTALS","count","Count","total","Total"]),
+        color:  pick(d, ["Color","color"])
+      })).filter(d =>
+        d.origin && isFinite(d.lat) && isFinite(d.lon) && isFinite(d.count)
       );
 
-      const maxCount = Math.max(...data.map(d => d.TOTALS));
+      const maxCount = Math.max(...data.map(d => d.count));
       const bubbleSize = c => 6 + 26 * Math.sqrt(c / maxCount);
 
-      data.sort((a, b) => b.TOTALS - a.TOTALS);
+      data.sort((a,b) => b.count - a.count);
 
       const legendRows = [];
 
       data.forEach(d => {
-        const color = d.Color || "#7b3f00";
+        const color = d.color || "#7b3f00";
 
-        L.circleMarker(
-          [d.Origin_Latitude, d.Origin_Longitude],
-          {
-            radius: bubbleSize(d.TOTALS),
-            color: "rgba(0,0,0,0.6)",
-            weight: 1,
-            fillColor: color,
-            fillOpacity: 0.85
-          }
-        )
-        .bindPopup(
-          `<b>${d.Origin}</b><br>Total craftsmen: ${d.TOTALS.toLocaleString()}`
-        )
+        L.circleMarker([d.lat, d.lon], {
+          radius: bubbleSize(d.count),
+          color: "rgba(0,0,0,0.6)",
+          weight: 1,
+          fillColor: color,
+          fillOpacity: 0.85
+        })
+        .bindPopup(`<b>${d.origin}</b><br>Total craftsmen: ${Number(d.count).toLocaleString()}`)
         .addTo(map);
 
         legendRows.push(
           `<div class="legend-row">
-             <span class="swatch" style="background:${color}"></span>
-             <span>${d.Origin} (${d.TOTALS.toLocaleString()})</span>
-           </div>`
+            <span class="swatch" style="background:${color}"></span>
+            <span>${d.origin} (${Number(d.count).toLocaleString()})</span>
+          </div>`
         );
       });
 
       const legend = L.control({ position: "topright" });
       legend.onAdd = function () {
         const div = L.DomUtil.create("div", "legend");
-        div.innerHTML =
-          "<h4>Origins (total craftsmen)</h4>" +
-          legendRows.join("");
+        div.innerHTML = "<h4>Origins (total craftsmen)</h4>" + legendRows.join("");
         return div;
       };
       legend.addTo(map);
